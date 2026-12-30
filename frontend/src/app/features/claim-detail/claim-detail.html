@@ -1,0 +1,144 @@
+<a mat-button routerLink="/" class="back"><mat-icon>arrow_back</mat-icon> Back to caseload</a>
+
+@if (loading() && !claim()) { <mat-progress-bar mode="indeterminate" /> }
+
+@if (loadError(); as err) {
+  <div class="error" role="alert">
+    <mat-icon>error_outline</mat-icon> <span>{{ err }}</span>
+    <button mat-button (click)="load()">Retry</button>
+  </div>
+}
+
+@if (claim(); as c) {
+  @if (busy()) { <mat-progress-bar mode="indeterminate" /> }
+
+  <header class="head">
+    <h1>{{ c.summary.claimNumber }}</h1>
+    <app-chip [label]="c.summary.status" />
+    <app-chip [label]="c.summary.priority" />
+    @if (c.summary.isOverdue) { <span class="overdue"><mat-icon>schedule</mat-icon> Overdue</span> }
+    <span class="spacer"></span>
+    <span class="muted">{{ c.summary.type }} &middot; reported {{ c.summary.reportedDate | date: 'd MMM y' }} &middot; v{{ c.summary.version }}</span>
+    <button mat-icon-button (click)="load(c.summary.id, true)" matTooltip="Refresh" aria-label="Refresh"><mat-icon>refresh</mat-icon></button>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel">
+        <h2>Claim</h2>
+        <p class="desc">{{ c.description }}</p>
+        <dl>
+          <dt>Loss date</dt><dd>{{ c.summary.lossDate | date: 'd MMM y' }}</dd>
+          <dt>Claimant</dt><dd>{{ c.claimant.fullName }}<br><span class="muted">{{ c.claimant.email }} &middot; {{ c.claimant.phone }}</span></dd>
+          <dt>Policy</dt><dd>{{ c.policy.policyNumber }} <span class="muted">({{ c.policy.market }}, {{ c.policy.coverType }})</span></dd>
+          <dt>Cover period</dt><dd>{{ c.policy.startDate | date: 'd MMM y' }} &ndash; {{ c.policy.endDate | date: 'd MMM y' }}</dd>
+          <dt>Excess</dt><dd>{{ c.policy.excess | currency: 'USD' : 'symbol' : '1.0-0' }}</dd>
+          <dt>Adjuster</dt>
+          <dd>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="inline">
+              <mat-select [value]="c.summary.adjusterId" (selectionChange)="reassign($event.value)" [disabled]="busy()" aria-label="Assigned adjuster">
+                @for (a of session.adjusters(); track a.id) { <mat-option [value]="a.id">{{ a.name }}</mat-option> }
+              </mat-select>
+            </mat-form-field>
+          </dd>
+          <dt>Repairer</dt><dd>{{ c.repairer ? c.repairer.name + ' (' + c.repairer.city + ')' : 'None assigned' }}</dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h2>Financials <span class="muted small">liability exposure</span></h2>
+        <div class="money">
+          <div><div class="label">Reserve</div><div class="amt">{{ c.summary.reserve | currency: 'USD' : 'symbol' : '1.0-0' }}</div></div>
+          <div><div class="label">Paid</div><div class="amt">{{ c.summary.paid | currency: 'USD' : 'symbol' : '1.0-0' }}</div></div>
+          <div><div class="label">Outstanding</div><div class="amt strong">{{ c.summary.outstanding | currency: 'USD' : 'symbol' : '1.0-0' }}</div></div>
+          <div><div class="label">Policy limit</div><div class="amt">{{ c.policy.coverageLimit | currency: 'USD' : 'symbol' : '1.0-0' }}</div></div>
+        </div>
+        <mat-progress-bar mode="determinate" [value]="paidPct(c)" aria-label="Share of reserve already paid" />
+        <div class="muted small">{{ paidPct(c) | number: '1.0-0' }}% of reserve paid &middot; {{ c.policyHeadroom | currency: 'USD' : 'symbol' : '1.0-0' }} headroom to policy limit</div>
+        <div class="btns">
+          <button mat-stroked-button (click)="editReserve()" [disabled]="busy() || !canEditMoney(c)"><mat-icon>savings</mat-icon> Update reserve</button>
+          <button mat-stroked-button (click)="recordPayment()" [disabled]="busy() || !canPay(c)"
+                  [matTooltip]="canPay(c) ? '' : 'Payments are possible once a claim is Approved'"><mat-icon>payments</mat-icon> Record payment</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Documents <span class="muted small">{{ c.documents.length }}</span></h2>
+        <div class="upload">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cat">
+            <mat-label>Category</mat-label>
+            <mat-select [(ngModel)]="docCategory">
+              @for (k of categories; track k) { <mat-option [value]="k">{{ k }}</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <input #file type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.docx,.txt" (change)="upload(file)" />
+          <button mat-flat-button (click)="file.click()" [disabled]="busy()"><mat-icon>upload_file</mat-icon> Attach file</button>
+          <span class="muted small">PDF, JPG, PNG, DOCX, TXT up to 10 MB</span>
+        </div>
+        @for (d of c.documents; track d.id) {
+          <div class="item">
+            <mat-icon>description</mat-icon>
+            <div class="grow">
+              <a [href]="docUrl(d.id)" target="_blank" rel="noopener">{{ d.fileName }}</a>
+              <div class="muted small">{{ d.category }} &middot; {{ fileSize(d.sizeBytes) }} &middot; {{ d.uploadedBy }}, {{ d.uploadedAt | date: 'd MMM HH:mm' }}</div>
+            </div>
+          </div>
+        } @empty { <p class="muted">No documents attached yet.</p> }
+      </section>
+
+      <section class="panel">
+        <h2>Repairer messages <span class="muted small">{{ c.messages.length }}</span></h2>
+        <div class="compose">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Repairer</mat-label>
+            <mat-select [(ngModel)]="messageRepairerId">
+              @for (r of repairers(); track r.id) { <mat-option [value]="r.id">{{ r.name }} ({{ r.city }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Message</mat-label>
+            <textarea matInput rows="3" maxlength="2000" [(ngModel)]="messageBody"></textarea>
+          </mat-form-field>
+          <div><button mat-flat-button (click)="send()" [disabled]="busy() || !messageRepairerId || !messageBody.trim()"><mat-icon>send</mat-icon> Send</button></div>
+        </div>
+        @for (m of c.messages; track m.id) {
+          <div class="item">
+            <mat-icon>forum</mat-icon>
+            <div class="grow">
+              <div><b>{{ m.repairerName }}</b> <app-chip [label]="m.status" />
+                @if (m.status === 'Pending' && m.attempts > 0) { <span class="muted small">retrying (attempt {{ m.attempts }})</span> }</div>
+              <div>{{ m.body }}</div>
+              <div class="muted small">{{ m.sentBy }}, {{ m.createdAt | date: 'd MMM HH:mm' }}
+                @if (m.lastError && m.status !== 'Sent') { &middot; {{ m.lastError }} }</div>
+            </div>
+          </div>
+        } @empty { <p class="muted">No messages yet.</p> }
+      </section>
+    </div>
+
+    <div class="col side">
+      <section class="panel">
+        <h2>Next step</h2>
+        @if (c.allowedTransitions.length) {
+          <div class="btns col-btns">
+            @for (t of c.allowedTransitions; track t) {
+              <button mat-stroked-button (click)="changeStatus(t)" [disabled]="busy()">Move to {{ t }}</button>
+            }
+          </div>
+        } @else { <p class="muted">No further status changes.</p> }
+      </section>
+
+      <section class="panel">
+        <h2>Timeline</h2>
+        <ol class="timeline">
+          @for (e of c.events; track e.id) {
+            <li>
+              <div>{{ e.summary }}</div>
+              <div class="muted small">{{ e.actor }} &middot; {{ e.occurredAt | date: 'd MMM y, HH:mm' }}</div>
+            </li>
+          }
+        </ol>
+      </section>
+    </div>
+  </div>
+}

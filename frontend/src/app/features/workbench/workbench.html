@@ -1,0 +1,161 @@
+<div class="head">
+  <h1>{{ scope === 'mine' ? 'My caseload' : 'All claims' }}</h1>
+  <span class="spacer"></span>
+  @if (lastLoaded(); as t) { <span class="muted">Updated {{ t | date: 'HH:mm:ss' }}</span> }
+  <button mat-stroked-button (click)="refresh()" [disabled]="loading()"><mat-icon>refresh</mat-icon> Refresh</button>
+</div>
+
+@if (summary(); as s) {
+  <section class="cards" aria-label="Summary">
+    <div class="card">
+      <div class="label">Open claims</div>
+      <div class="value">{{ s.openClaims }}</div>
+    </div>
+    <button class="card clickable" [class.active]="overdue" (click)="showOverdue()" matTooltip="Show only overdue claims">
+      <div class="label">Overdue</div>
+      <div class="value" [class.bad]="s.overdueClaims > 0">{{ s.overdueClaims }}</div>
+      <div class="sub">New &gt; 2 days, or untouched &gt; 7 days</div>
+    </button>
+    <div class="card">
+      <div class="label">High priority open</div>
+      <div class="value">{{ s.highPriorityOpen }}</div>
+    </div>
+    <div class="card wide">
+      <div class="label">Outstanding liability exposure</div>
+      <div class="value">{{ s.outstandingExposure | currency: 'USD' : 'symbol' : '1.0-0' }}</div>
+      <div class="sub">
+        Reserved {{ s.totalReserve | currency: 'USD' : 'symbol' : '1.0-0' }} &minus;
+        paid {{ s.totalPaid | currency: 'USD' : 'symbol' : '1.0-0' }} (open claims)
+      </div>
+    </div>
+  </section>
+
+  <section class="statuses" aria-label="Claims by status">
+    @for (st of statuses; track st) {
+      <button class="status-pill" [class.active]="status === st" (click)="filterStatus(st)">
+        {{ st }} <b>{{ countFor(st) }}</b>
+      </button>
+    }
+  </section>
+}
+
+<section class="filters">
+  <mat-button-toggle-group [(ngModel)]="scope" (change)="filtersChanged()" aria-label="Scope" hideSingleSelectionIndicator>
+    <mat-button-toggle value="mine">My claims</mat-button-toggle>
+    <mat-button-toggle value="all">All claims</mat-button-toggle>
+  </mat-button-toggle-group>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+    <mat-label>Search claim no., claimant, policy</mat-label>
+    <input matInput [ngModel]="search" (ngModelChange)="onSearch($event)" />
+    <mat-icon matSuffix>search</mat-icon>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Status</mat-label>
+    <mat-select [(ngModel)]="status" (selectionChange)="filtersChanged()">
+      <mat-option value="">Any</mat-option>
+      @for (st of statuses; track st) { <mat-option [value]="st">{{ st }}</mat-option> }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Type</mat-label>
+    <mat-select [(ngModel)]="type" (selectionChange)="filtersChanged()">
+      <mat-option value="">Any</mat-option>
+      <mat-option value="Motor">Motor</mat-option>
+      <mat-option value="Property">Property</mat-option>
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Priority</mat-label>
+    <mat-select [(ngModel)]="priority" (selectionChange)="filtersChanged()">
+      <mat-option value="">Any</mat-option>
+      <mat-option value="High">High</mat-option>
+      <mat-option value="Medium">Medium</mat-option>
+      <mat-option value="Low">Low</mat-option>
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Sort</mat-label>
+    <mat-select [(ngModel)]="sort" (selectionChange)="filtersChanged()">
+      <mat-option value="priority">Priority, oldest first</mat-option>
+      <mat-option value="oldest">Oldest reported</mat-option>
+      <mat-option value="updated">Recently updated</mat-option>
+      <mat-option value="newest">Newest reported</mat-option>
+    </mat-select>
+  </mat-form-field>
+
+  <mat-checkbox [(ngModel)]="overdue" (change)="filtersChanged()">Overdue only</mat-checkbox>
+  @if (hasFilters) { <button mat-button (click)="clearFilters()">Clear filters</button> }
+</section>
+
+@if (loading()) { <mat-progress-bar mode="indeterminate" /> }
+
+@if (error(); as err) {
+  <div class="error" role="alert">
+    <mat-icon>error_outline</mat-icon> <span>{{ err }}</span>
+    <button mat-button (click)="refresh()">Retry</button>
+  </div>
+}
+
+<div class="table-wrap" [class.dim]="loading()">
+  <table mat-table [dataSource]="rows()">
+    <ng-container matColumnDef="claim">
+      <th mat-header-cell *matHeaderCellDef>Claim</th>
+      <td mat-cell *matCellDef="let c">
+        <b>{{ c.claimNumber }}</b>
+        @if (c.isOverdue) { <mat-icon class="warn" matTooltip="Overdue" aria-label="Overdue">schedule</mat-icon> }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="claimant">
+      <th mat-header-cell *matHeaderCellDef>Claimant</th>
+      <td mat-cell *matCellDef="let c">{{ c.claimantName }}<div class="muted small">{{ c.policyNumber }}</div></td>
+    </ng-container>
+    <ng-container matColumnDef="type">
+      <th mat-header-cell *matHeaderCellDef>Type</th>
+      <td mat-cell *matCellDef="let c">{{ c.type }}</td>
+    </ng-container>
+    <ng-container matColumnDef="status">
+      <th mat-header-cell *matHeaderCellDef>Status</th>
+      <td mat-cell *matCellDef="let c"><app-chip [label]="c.status" /></td>
+    </ng-container>
+    <ng-container matColumnDef="priority">
+      <th mat-header-cell *matHeaderCellDef>Priority</th>
+      <td mat-cell *matCellDef="let c"><app-chip [label]="c.priority" /></td>
+    </ng-container>
+    <ng-container matColumnDef="adjuster">
+      <th mat-header-cell *matHeaderCellDef>Adjuster</th>
+      <td mat-cell *matCellDef="let c">{{ c.adjusterName ?? 'Unassigned' }}</td>
+    </ng-container>
+    <ng-container matColumnDef="outstanding">
+      <th mat-header-cell *matHeaderCellDef class="num">Outstanding</th>
+      <td mat-cell *matCellDef="let c" class="num">{{ c.outstanding | currency: 'USD' : 'symbol' : '1.0-0' }}</td>
+    </ng-container>
+    <ng-container matColumnDef="age">
+      <th mat-header-cell *matHeaderCellDef class="num">Age</th>
+      <td mat-cell *matCellDef="let c" class="num">{{ c.ageDays | number }}d</td>
+    </ng-container>
+    <ng-container matColumnDef="updated">
+      <th mat-header-cell *matHeaderCellDef>Updated</th>
+      <td mat-cell *matCellDef="let c">{{ c.updatedAt | date: 'd MMM, HH:mm' }}</td>
+    </ng-container>
+
+    <tr mat-header-row *matHeaderRowDef="columns"></tr>
+    <tr mat-row *matRowDef="let row; columns: columns" class="row" tabindex="0"
+        (click)="open(row)" (keydown.enter)="open(row)"></tr>
+  </table>
+
+  @if (!loading() && !error() && rows().length === 0) {
+    <div class="empty">
+      <mat-icon>inbox</mat-icon>
+      <p>No claims match these filters.</p>
+      @if (hasFilters) { <button mat-stroked-button (click)="clearFilters()">Clear filters</button> }
+    </div>
+  }
+</div>
+
+<mat-paginator [length]="total()" [pageSize]="pageSize" [pageIndex]="page" [pageSizeOptions]="[10, 25, 50]"
+               (page)="onPage($event)" aria-label="Select page of claims" />
