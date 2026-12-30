@@ -119,13 +119,39 @@
     <div class="col side">
       <section class="panel">
         <h2>Next step</h2>
+        @if (c.allowedTransitions.includes('Approved') && !hasApprovalEvidence(c)) {
+          <p class="muted small" role="note">
+            Before approval, attach at least one damage photo and either a repair estimate or invoice.
+          </p>
+        }
         @if (c.allowedTransitions.length) {
           <div class="btns col-btns">
             @for (t of c.allowedTransitions; track t) {
-              <button mat-stroked-button (click)="changeStatus(t)" [disabled]="busy()">Move to {{ t }}</button>
+              <button mat-stroked-button (click)="changeStatus(t)" [disabled]="busy() || !canChangeStatus(c, t)">
+                Move to {{ statusLabel(t) }}
+              </button>
             }
           </div>
         } @else { <p class="muted">No further status changes.</p> }
+      </section>
+
+      <section class="panel">
+        <h2>Internal comments</h2>
+        <p class="muted small">For internal tracking only. Email is sent manually and is not sent by this app.</p>
+        <mat-form-field appearance="outline" class="comment-field">
+          <mat-label>Comment</mat-label>
+          <textarea
+            matInput
+            rows="3"
+            maxlength="2000"
+            [(ngModel)]="commentText"
+            placeholder="Example: Requested the repair estimate by email."
+          ></textarea>
+          <mat-hint align="end">{{ commentText.length }}/2000</mat-hint>
+        </mat-form-field>
+        <button mat-flat-button (click)="addComment()" [disabled]="busy() || !commentText.trim()">
+          <mat-icon>add_comment</mat-icon> Add comment
+        </button>
       </section>
 
       <section class="panel">

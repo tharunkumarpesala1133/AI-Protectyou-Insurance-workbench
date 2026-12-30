@@ -8,12 +8,13 @@ public static class ClaimWorkflow
     private static readonly Dictionary<ClaimStatus, ClaimStatus[]> Transitions = new()
     {
         [ClaimStatus.New] = [ClaimStatus.Triage, ClaimStatus.Rejected],
-        [ClaimStatus.Triage] = [ClaimStatus.Investigating, ClaimStatus.Rejected],
-        [ClaimStatus.Investigating] = [ClaimStatus.Approved, ClaimStatus.Rejected],
+        [ClaimStatus.Triage] = [ClaimStatus.Investigating, ClaimStatus.WaitingForInformation, ClaimStatus.Rejected],
+        [ClaimStatus.Investigating] = [ClaimStatus.Approved, ClaimStatus.WaitingForInformation, ClaimStatus.Rejected],
         [ClaimStatus.Approved] = [ClaimStatus.Settled, ClaimStatus.Investigating],
         [ClaimStatus.Settled] = [ClaimStatus.Closed],
         [ClaimStatus.Closed] = [ClaimStatus.Investigating],   // reopen
         [ClaimStatus.Rejected] = [ClaimStatus.Investigating], // reopen
+        [ClaimStatus.WaitingForInformation] = [ClaimStatus.Triage, ClaimStatus.Investigating],
     };
 
     public static IReadOnlyList<ClaimStatus> AllowedFrom(ClaimStatus from) => Transitions[from];
@@ -32,8 +33,17 @@ public static class ClaimWorkflow
         if ((to == ClaimStatus.Rejected || IsReopen(claim.Status, to)) && string.IsNullOrWhiteSpace(reason))
             throw new RuleViolationException("A reason is required to reject or reopen a claim.");
 
-        if (to == ClaimStatus.Approved && claim.Reserve <= 0)
-            throw new RuleViolationException("Set a reserve greater than zero before approving.");
+        if (to == ClaimStatus.Approved)
+        {
+            if (!claim.Documents.Any(d => d.Category.Equals("Photo", StringComparison.OrdinalIgnoreCase)))
+                throw new RuleViolationException("Attach at least one damage photo before approving.");
+            if (!claim.Documents.Any(d =>
+                    d.Category.Equals("Estimate", StringComparison.OrdinalIgnoreCase)
+                    || d.Category.Equals("Invoice", StringComparison.OrdinalIgnoreCase)))
+                throw new RuleViolationException("Attach a repair estimate or invoice before approving.");
+            if (claim.Reserve <= 0)
+                throw new RuleViolationException("Set a reserve greater than zero before approving.");
+        }
 
         if (to == ClaimStatus.Settled && claim.Paid <= 0)
             throw new RuleViolationException("Record a payment before settling.");

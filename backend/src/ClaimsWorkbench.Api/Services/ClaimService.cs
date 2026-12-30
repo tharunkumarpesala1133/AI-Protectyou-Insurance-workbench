@@ -1,14 +1,18 @@
 using ClaimsWorkbench.Api.Contracts;
 using ClaimsWorkbench.Api.Data;
 using ClaimsWorkbench.Api.Domain;
-using System.Net.Mail;
 using Microsoft.EntityFrameworkCore;
+using System.Text.RegularExpressions;
 
 namespace ClaimsWorkbench.Api.Services;
 
 public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clock)
 {
     public const long MaxDocumentBytes = 10 * 1024 * 1024;
+    public const int MaxCommentLength = 2000;
+    private static readonly Regex EmailPattern = new(
+        @"^[A-Z0-9_%+-]+(?:\.[A-Z0-9_%+-]+)*@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedExtensions = [".pdf", ".jpg", ".jpeg", ".png", ".docx", ".txt"];
     private static readonly HashSet<string> Categories = ["Photo", "Estimate", "Invoice", "PoliceReport", "Correspondence", "Other"];
 
@@ -62,8 +66,9 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
             throw new RuleViolationException("Select a policy.");
         if (string.IsNullOrWhiteSpace(request.ClaimantName) || request.ClaimantName.Length > 150)
             throw new RuleViolationException("Claimant name is required and must be 150 characters or fewer.");
-        if (string.IsNullOrWhiteSpace(request.ClaimantEmail) || request.ClaimantEmail.Length > 254
-            || !MailAddress.TryCreate(request.ClaimantEmail.Trim(), out _))
+        var email = request.ClaimantEmail?.Trim() ?? "";
+        var atIndex = email.IndexOf('@');
+        if (email.Length > 254 || atIndex > 64 || !EmailPattern.IsMatch(email))
             throw new RuleViolationException("A valid claimant email is required.");
         if (string.IsNullOrWhiteSpace(request.ClaimantPhone) || request.ClaimantPhone.Length > 40)
             throw new RuleViolationException("Claimant phone is required and must be 40 characters or fewer.");
@@ -92,7 +97,7 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
             Claimant = new Claimant
             {
                 FullName = request.ClaimantName.Trim(),
-                Email = request.ClaimantEmail.Trim(),
+                Email = email,
                 Phone = request.ClaimantPhone.Trim(),
             },
             Policy = policy,
@@ -149,7 +154,7 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
 
         var from = claim.Status;
         claim.Status = r.ToStatus;
-        var note = $"Status changed from {from} to {r.ToStatus}";
+        var note = $"Status changed from {DisplayStatus(from)} to {DisplayStatus(r.ToStatus)}";
         if (r.ToStatus == ClaimStatus.Closed && claim.Outstanding > 0)
         {
             // Closing releases the unused reserve so it stops counting as exposure.
@@ -158,6 +163,18 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
         }
         if (!string.IsNullOrWhiteSpace(r.Reason)) note += $". Reason: {r.Reason.Trim()}";
         Touch(claim, ClaimEventType.StatusChanged, note, actor);
+        return await SaveAsync(claim, ct);
+    }
+
+    public async Task<ClaimDetailDto> AddCommentAsync(int id, AddCommentRequest r, string actor, CancellationToken ct)
+    {
+        var claim = await LoadAsync(id, true, ct);
+        CheckVersion(claim, r.ExpectedVersion);
+        var comment = r.Comment?.Trim() ?? "";
+        if (comment.Length == 0 || comment.Length > MaxCommentLength)
+            throw new RuleViolationException($"A comment is required and must be {MaxCommentLength} characters or fewer.");
+
+        Touch(claim, ClaimEventType.CommentAdded, $"Internal comment: {comment}", actor);
         return await SaveAsync(claim, ct);
     }
 
@@ -292,6 +309,9 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
                 $"This claim was changed by someone else (you have version {expected}, current is {claim.Version}). Reload and try again.",
                 claim.Version);
     }
+
+    private static string DisplayStatus(ClaimStatus status) =>
+        status == ClaimStatus.WaitingForInformation ? "Waiting for Information" : status.ToString();
 
     private ClaimEvent NewEvent(ClaimEventType type, string summary, string actor) =>
         new() { Type = type, Summary = summary, Actor = actor, OccurredAt = Now };

@@ -33,7 +33,7 @@
   <section class="statuses" aria-label="Claims by status">
     @for (st of statuses; track st) {
       <button class="status-pill" [class.active]="status === st" (click)="filterStatus(st)">
-        {{ st }} <b>{{ countFor(st) }}</b>
+        {{ statusLabel(st) }} <b>{{ countFor(st) }}</b>
       </button>
     }
   </section>
@@ -55,7 +55,7 @@
     <mat-label>Status</mat-label>
     <mat-select [(ngModel)]="status" (selectionChange)="filtersChanged()">
       <mat-option value="">Any</mat-option>
-      @for (st of statuses; track st) { <mat-option [value]="st">{{ st }}</mat-option> }
+      @for (st of statuses; track st) { <mat-option [value]="st">{{ statusLabel(st) }}</mat-option> }
     </mat-select>
   </mat-form-field>
 

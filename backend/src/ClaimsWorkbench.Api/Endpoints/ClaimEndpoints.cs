@@ -52,6 +52,8 @@ public static class ClaimEndpoints
 
         claims.MapPost("/{id:int}/status", (int id, ChangeStatusRequest r, HttpContext ctx, ClaimService svc, CancellationToken ct) =>
             svc.ChangeStatusAsync(id, r, Actor(ctx), ct));
+        claims.MapPost("/{id:int}/comments", (int id, AddCommentRequest r, HttpContext ctx, ClaimService svc, CancellationToken ct) =>
+            svc.AddCommentAsync(id, r, Actor(ctx), ct));
         claims.MapPost("/{id:int}/reserve", (int id, SetReserveRequest r, HttpContext ctx, ClaimService svc, CancellationToken ct) =>
             svc.SetReserveAsync(id, r, Actor(ctx), ct));
         claims.MapPost("/{id:int}/payments", (int id, RecordPaymentRequest r, HttpContext ctx, ClaimService svc, CancellationToken ct) =>

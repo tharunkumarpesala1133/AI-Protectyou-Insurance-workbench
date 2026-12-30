@@ -47,6 +47,7 @@ export class ClaimDetailPage {
 
   protected readonly categories = ['Photo', 'Estimate', 'Invoice', 'PoliceReport', 'Correspondence', 'Other'];
   protected docCategory = 'Photo';
+  protected commentText = '';
   protected messageRepairerId: number | null = null;
   protected messageBody = '';
 
@@ -114,6 +115,14 @@ export class ClaimDetailPage {
     this.run(this.api.assign(c.summary.id, adjusterId, c.summary.version), 'Claim reassigned');
   }
 
+  protected addComment(): void {
+    const c = this.claim()!;
+    const comment = this.commentText.trim();
+    if (!comment) return;
+    this.run(this.api.addComment(c.summary.id, comment, c.summary.version), 'Internal comment added',
+      () => (this.commentText = ''));
+  }
+
   protected send(): void {
     const c = this.claim()!;
     if (!this.messageRepairerId || !this.messageBody.trim()) return;
@@ -137,6 +146,18 @@ export class ClaimDetailPage {
 
   protected canEditMoney(c: ClaimDetail): boolean { return !['Closed', 'Rejected'].includes(c.summary.status); }
   protected canPay(c: ClaimDetail): boolean { return ['Approved', 'Settled'].includes(c.summary.status); }
+  protected statusLabel(status: ClaimStatus): string {
+    return status === 'WaitingForInformation' ? 'Waiting for Information' : status;
+  }
+  protected hasApprovalEvidence(c: ClaimDetail): boolean {
+    const hasPhoto = c.documents.some((document) => document.category === 'Photo');
+    const hasEstimateOrInvoice = c.documents.some((document) =>
+      document.category === 'Estimate' || document.category === 'Invoice');
+    return hasPhoto && hasEstimateOrInvoice;
+  }
+  protected canChangeStatus(c: ClaimDetail, status: ClaimStatus): boolean {
+    return status !== 'Approved' || this.hasApprovalEvidence(c);
+  }
   protected fileSize(b: number): string { return b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`; }
 
   // ---- helpers ----

@@ -10,21 +10,55 @@ public class WorkflowTests
     [Theory]
     [InlineData(ClaimStatus.New, ClaimStatus.Triage)]
     [InlineData(ClaimStatus.Triage, ClaimStatus.Investigating)]
+    [InlineData(ClaimStatus.Triage, ClaimStatus.WaitingForInformation)]
+    [InlineData(ClaimStatus.Investigating, ClaimStatus.WaitingForInformation)]
+    [InlineData(ClaimStatus.WaitingForInformation, ClaimStatus.Triage)]
+    [InlineData(ClaimStatus.WaitingForInformation, ClaimStatus.Investigating)]
     [InlineData(ClaimStatus.Settled, ClaimStatus.Closed)]
     public void Allowed_transitions_pass(ClaimStatus from, ClaimStatus to) =>
         ClaimWorkflow.ValidateTransition(Make(from, 100, 10), to, null);
 
     [Theory]
     [InlineData(ClaimStatus.New, ClaimStatus.Approved)]
+    [InlineData(ClaimStatus.New, ClaimStatus.WaitingForInformation)]
     [InlineData(ClaimStatus.Closed, ClaimStatus.Settled)]
     [InlineData(ClaimStatus.Investigating, ClaimStatus.Closed)]
     public void Skipping_steps_is_rejected(ClaimStatus from, ClaimStatus to) =>
         Assert.Throws<RuleViolationException>(() => ClaimWorkflow.ValidateTransition(Make(from, 100, 10), to, null));
 
     [Fact]
-    public void Approval_needs_a_reserve() =>
+    public void Approval_needs_a_reserve()
+    {
+        var claim = Make(ClaimStatus.Investigating, 0);
+        claim.Documents.Add(new ClaimDocument { Category = "Photo" });
+        claim.Documents.Add(new ClaimDocument { Category = "Estimate" });
         Assert.Throws<RuleViolationException>(() =>
-            ClaimWorkflow.ValidateTransition(Make(ClaimStatus.Investigating, 0), ClaimStatus.Approved, null));
+            ClaimWorkflow.ValidateTransition(claim, ClaimStatus.Approved, null));
+    }
+
+    [Fact]
+    public void Approval_needs_photo_and_repair_cost_document()
+    {
+        var claim = Make(ClaimStatus.Investigating, 100);
+        Assert.Throws<RuleViolationException>(() =>
+            ClaimWorkflow.ValidateTransition(claim, ClaimStatus.Approved, null));
+
+        claim.Documents.Add(new ClaimDocument { Category = "Photo" });
+        Assert.Throws<RuleViolationException>(() =>
+            ClaimWorkflow.ValidateTransition(claim, ClaimStatus.Approved, null));
+    }
+
+    [Theory]
+    [InlineData("Estimate")]
+    [InlineData("Invoice")]
+    public void Approval_accepts_estimate_or_invoice(string costDocumentCategory)
+    {
+        var claim = Make(ClaimStatus.Investigating, 100);
+        claim.Documents.Add(new ClaimDocument { Category = "Photo" });
+        claim.Documents.Add(new ClaimDocument { Category = costDocumentCategory });
+
+        ClaimWorkflow.ValidateTransition(claim, ClaimStatus.Approved, null);
+    }
 
     [Fact]
     public void Settlement_needs_a_payment() =>

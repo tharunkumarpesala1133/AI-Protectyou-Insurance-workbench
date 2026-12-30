@@ -8,6 +8,7 @@ public record ClaimQuery(
     bool? Overdue = null, string? Q = null, string? Sort = null, int Page = 1, int PageSize = 20);
 
 public record ChangeStatusRequest(ClaimStatus ToStatus, int ExpectedVersion, string? Reason);
+public record AddCommentRequest(string Comment, int ExpectedVersion);
 public record SetReserveRequest(decimal Amount, int ExpectedVersion, string? Reason);
 public record RecordPaymentRequest(decimal Amount, int ExpectedVersion, string? Note);
 public record AssignRequest(int? AdjusterId, int ExpectedVersion);

@@ -23,12 +23,13 @@ frontend/                       Angular app
 docs/
   AI_JOURNAL.md                 AI working journal (mandatory deliverable)
   ADR.md                        architecture decision records
+  CLAIMS_WORKFLOW.md            simple claim workflow, flowchart, and enforced rules
 ```
 
 ## Domain model
 
 - **Claimant**: person making the claim.
-- **Policy**: coverage, limits, status.
+- **Policy**: cover type, coverage limit, excess, and effective dates.
 - **Claim**: type (motor/property), status, assigned adjuster, priority, reserve, paid amount, version (for concurrency).
 - **ClaimEvent**: append-only audit trail (status changes, reserve changes, notes).
 - **ClaimDocument**: metadata for an uploaded file; file stored on disk.
@@ -36,7 +37,7 @@ docs/
 
 Outstanding exposure = reserve - paid.
 
-Status flow: `New -> Triage -> Investigating -> Approved -> Settled -> Closed`, with `Rejected` and `Reopened` branches. Transitions are validated on the server.
+Status flow: `New -> Triage -> Investigating -> Approved -> Settled -> Closed`; claims can be rejected from early stages and reopened to Investigating with a reason. See [the detailed workflow](docs/CLAIMS_WORKFLOW.md) for all transitions and conditions.
 
 ## API contract
 
@@ -93,8 +94,8 @@ Open http://localhost:4200. Use "Demo user" (top right) to switch between the FN
 
 Tests:
 ```
-cd backend && dotnet test      # 26 tests: workflow rules + API end-to-end
-cd frontend && npm test -- --watch=false    # 11 tests
+cd backend && dotnet test      # 40 tests: workflow rules + API end-to-end
+cd frontend && npm test -- --watch=false    # 13 tests
 ```
 
 Things to try in the demo:
@@ -119,7 +120,7 @@ Full reasoning, with alternatives, is in [docs/ADR.md](docs/ADR.md). In short:
 ## Known gaps and what I would do next
 
 In priority order:
-1. **Authentication and authorisation** (OIDC, roles, per-claim access). Today anyone can act as any adjuster (ADR-006).
+1. **Authentication and authorisation** (OIDC, enforced roles, per-claim access). Demo personas are switchable in the UI; the API does not enforce them (ADR-006).
 2. **PostgreSQL** instead of SQLite, with migrations instead of `EnsureCreated`; money sorting and aggregation in SQL (ADR-003). The SQLite native package currently triggers a NuGet vulnerability warning (NU1903); acceptable for a local demo, not for production.
 3. **Real repairer integration** with idempotency keys; today delivery is simulated.
 4. **Multi-currency and market rules** across the six markets; amounts are shown in USD.

@@ -33,7 +33,16 @@
 
       <mat-form-field appearance="outline">
         <mat-label>Email</mat-label>
-        <input matInput type="email" name="claimantEmail" [(ngModel)]="claimantEmail" required maxlength="254" />
+        <input
+          matInput
+          type="email"
+          name="claimantEmail"
+          [(ngModel)]="claimantEmail"
+          required
+          maxlength="254"
+          pattern="^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])$"
+        />
+        <mat-error>Enter an email like name@example.com.</mat-error>
       </mat-form-field>
 
       <mat-form-field appearance="outline">

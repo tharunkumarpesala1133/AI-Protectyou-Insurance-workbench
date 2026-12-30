@@ -1,6 +1,8 @@
 // Mirrors the API contract (backend/src/ClaimsWorkbench.Api/Contracts/Dtos.cs).
 
-export const CLAIM_STATUSES = ['New', 'Triage', 'Investigating', 'Approved', 'Settled', 'Closed', 'Rejected'] as const;
+export const CLAIM_STATUSES = [
+  'New', 'Triage', 'Investigating', 'Approved', 'Settled', 'Closed', 'Rejected', 'WaitingForInformation',
+] as const;
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 export type ClaimType = 'Motor' | 'Property';
 export type Priority = 'Low' | 'Medium' | 'High';

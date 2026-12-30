@@ -43,6 +43,9 @@ export class ApiService {
   changeStatus(id: number, toStatus: ClaimStatus, expectedVersion: number, reason?: string) {
     return this.http.post<ClaimDetail>(`${this.base}/claims/${id}/status`, { toStatus, expectedVersion, reason });
   }
+  addComment(id: number, comment: string, expectedVersion: number) {
+    return this.http.post<ClaimDetail>(`${this.base}/claims/${id}/comments`, { comment, expectedVersion });
+  }
   setReserve(id: number, amount: number, expectedVersion: number, reason: string) {
     return this.http.post<ClaimDetail>(`${this.base}/claims/${id}/reserve`, { amount, expectedVersion, reason });
   }

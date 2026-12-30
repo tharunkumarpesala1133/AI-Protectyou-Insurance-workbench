@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -31,6 +32,16 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Intake_policies_encode_the_start_date_in_the_policy_number()
+    {
+        var policies = (await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies")))!;
+
+        Assert.NotEmpty(policies);
+        Assert.All(policies, policy =>
+            Assert.EndsWith($"-{policy.StartDate.ToString("ddMMyyyy", CultureInfo.InvariantCulture)}", policy.PolicyNumber));
+    }
+
+    [Fact]
     public async Task Fnol_creates_new_unassigned_claim_and_records_intake_actor()
     {
         var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
@@ -59,6 +70,71 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Internal_comment_is_validated_and_recorded_in_the_timeline()
+    {
+        var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
+        var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        var created = await _http.PostAsJsonAsync("/api/intake/claims", new CreateFnolRequest(
+            policy.Id, "Jamie Rivera", "jamie.comments@example.test", "+1 555 0123",
+            DateTime.UtcNow.Date.AddDays(-1), "Vehicle damaged in a parking lot incident."));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var claim = (await Read<ClaimDetailDto>(created))!;
+
+        foreach (var invalidComment in new[] { "  ", new string('x', ClaimService.MaxCommentLength + 1) })
+        {
+            var invalid = await _http.PostAsJsonAsync($"/api/claims/{claim.Summary.Id}/comments",
+                new AddCommentRequest(invalidComment, claim.Summary.Version));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        }
+
+        const string comment = "Requested the repair estimate by email; email sent manually.";
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/claims/{claim.Summary.Id}/comments")
+        {
+            Content = JsonContent.Create(new AddCommentRequest(comment, claim.Summary.Version)),
+        };
+        request.Headers.Add("X-Actor", "FNOL Intake Desk");
+        var response = await _http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var updated = (await Read<ClaimDetailDto>(response))!;
+        Assert.Equal(claim.Summary.Version + 1, updated.Summary.Version);
+        Assert.Contains(updated.Events, e =>
+            e.Type == ClaimEventType.CommentAdded
+            && e.Summary == $"Internal comment: {comment}"
+            && e.Actor == "FNOL Intake Desk");
+    }
+
+    [Fact]
+    public async Task Claim_can_wait_for_information_and_resume_investigation()
+    {
+        var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
+        var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        var created = await _http.PostAsJsonAsync("/api/intake/claims", new CreateFnolRequest(
+            policy.Id, "Jamie Rivera", "jamie.waiting@example.test", "+1 555 0123",
+            DateTime.UtcNow.Date.AddDays(-1), "Vehicle damaged in a parking lot incident."));
+        var claim = (await Read<ClaimDetailDto>(created))!;
+
+        var triageResponse = await _http.PostAsJsonAsync($"/api/claims/{claim.Summary.Id}/status",
+            new ChangeStatusRequest(ClaimStatus.Triage, claim.Summary.Version, null));
+        var triage = (await Read<ClaimDetailDto>(triageResponse))!;
+        var waitingResponse = await _http.PostAsJsonAsync($"/api/claims/{claim.Summary.Id}/status",
+            new ChangeStatusRequest(ClaimStatus.WaitingForInformation, triage.Summary.Version, null));
+        Assert.Equal(HttpStatusCode.OK, waitingResponse.StatusCode);
+        var waiting = (await Read<ClaimDetailDto>(waitingResponse))!;
+
+        Assert.Equal(ClaimStatus.WaitingForInformation, waiting.Summary.Status);
+        Assert.Contains(ClaimStatus.Triage, waiting.AllowedTransitions);
+        Assert.Contains(ClaimStatus.Investigating, waiting.AllowedTransitions);
+        Assert.Contains(waiting.Events, e =>
+            e.Type == ClaimEventType.StatusChanged && e.Summary.Contains("Waiting for Information"));
+
+        var resumedResponse = await _http.PostAsJsonAsync($"/api/claims/{claim.Summary.Id}/status",
+            new ChangeStatusRequest(ClaimStatus.Investigating, waiting.Summary.Version, null));
+        Assert.Equal(HttpStatusCode.OK, resumedResponse.StatusCode);
+        Assert.Equal(ClaimStatus.Investigating, (await Read<ClaimDetailDto>(resumedResponse))!.Summary.Status);
+    }
+
+    [Fact]
     public async Task Fnol_rejects_a_loss_date_outside_the_policy_period()
     {
         var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
@@ -66,6 +142,21 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var response = await _http.PostAsJsonAsync("/api/intake/claims", new CreateFnolRequest(
             policy.Id, "Jamie Rivera", "jamie.rivera@example.test", "+1 555 0123",
             policy.StartDate.Date.AddDays(-1), "Vehicle damaged in a parking lot incident."));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("person@localhost")]
+    [InlineData("person..name@example.com")]
+    public async Task Fnol_rejects_malformed_email(string email)
+    {
+        var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
+        var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        var response = await _http.PostAsJsonAsync("/api/intake/claims", new CreateFnolRequest(
+            policy.Id, "Jamie Rivera", email, "+1 555 0123",
+            DateTime.UtcNow.Date.AddDays(-1), "Vehicle damaged in a parking lot incident."));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
@@ -181,15 +272,20 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Document_upload_rejects_bad_types_and_accepts_valid_files()
+    public async Task Document_upload_validates_files_and_approval_evidence()
     {
         var id = await FindClaim(ClaimStatus.Investigating);
-        MultipartFormDataContent Form(string name, byte[] bytes)
+        MultipartFormDataContent Form(string name, byte[] bytes, string category = "Photo")
         {
-            var f = new MultipartFormDataContent { { new StringContent("Photo"), "category" } };
+            var f = new MultipartFormDataContent { { new StringContent(category), "category" } };
             f.Add(new ByteArrayContent(bytes), "file", name);
             return f;
         }
+
+        var claim = await Get(id);
+        var withoutEvidence = await _http.PostAsJsonAsync($"/api/claims/{id}/status",
+            new ChangeStatusRequest(ClaimStatus.Approved, claim.Summary.Version, null));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutEvidence.StatusCode);
 
         var bad = await _http.PostAsync($"/api/claims/{id}/documents", Form("virus.exe", [1, 2, 3]));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
@@ -201,6 +297,25 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         var dl = await _http.GetAsync($"/api/claims/{id}/documents/{doc.Id}/content");
         Assert.Equal([1, 2, 3, 4], await dl.Content.ReadAsByteArrayAsync());
+
+        var photoOnly = await _http.PostAsJsonAsync($"/api/claims/{id}/status",
+            new ChangeStatusRequest(ClaimStatus.Approved, detail.Summary.Version, null));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, photoOnly.StatusCode);
+
+        var estimate = await _http.PostAsync($"/api/claims/{id}/documents",
+            Form("repair-estimate.pdf", [5, 6, 7, 8], "Estimate"));
+        Assert.Equal(HttpStatusCode.OK, estimate.StatusCode);
+        var withEvidence = (await Read<ClaimDetailDto>(estimate))!;
+
+        var reserve = await _http.PostAsJsonAsync($"/api/claims/{id}/reserve",
+            new SetReserveRequest(1000, withEvidence.Summary.Version, "Initial estimate"));
+        Assert.Equal(HttpStatusCode.OK, reserve.StatusCode);
+        var reserved = (await Read<ClaimDetailDto>(reserve))!;
+
+        var approval = await _http.PostAsJsonAsync($"/api/claims/{id}/status",
+            new ChangeStatusRequest(ClaimStatus.Approved, reserved.Summary.Version, null));
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        Assert.Equal(ClaimStatus.Approved, (await Read<ClaimDetailDto>(approval))!.Summary.Status);
     }
 
     [Fact]

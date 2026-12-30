@@ -114,6 +114,9 @@ export class Workbench {
 
   protected filterStatus(s: ClaimStatus): void { this.status = this.status === s ? '' : s; this.filtersChanged(); }
   protected showOverdue(): void { this.overdue = !this.overdue; this.filtersChanged(); }
+  protected statusLabel(status: ClaimStatus): string {
+    return status === 'WaitingForInformation' ? 'Waiting for Information' : status;
+  }
 
   protected countFor(s: ClaimStatus): number { return this.summary()?.byStatus.find((x) => x.status === s)?.count ?? 0; }
   protected get hasFilters(): boolean { return !!(this.status || this.type || this.priority || this.overdue || this.search); }
