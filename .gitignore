@@ -1,6 +1,7 @@
 bin/
 obj/
-data/
+/backend/src/ClaimsWorkbench.Api/data/*.db*
+/backend/src/ClaimsWorkbench.Api/data/uploads/
 node_modules/
 dist/
 .angular/
