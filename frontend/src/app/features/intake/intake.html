@@ -1,0 +1,113 @@
+<div class="head">
+  <div>
+    <h1>FNOL intake</h1>
+    <p class="muted">Record a reported loss and send it to the adjuster queue.</p>
+  </div>
+</div>
+
+@if (loading()) { <mat-progress-bar mode="indeterminate" /> }
+
+@if (error(); as err) {
+  <div class="error" role="alert">
+    <mat-icon>error_outline</mat-icon><span>{{ err }}</span>
+  </div>
+}
+
+@if (receipt(); as claim) {
+  <div class="success" role="status">
+    <mat-icon>check_circle</mat-icon>
+    <span>FNOL received. Claim reference: <b>{{ claim.summary.claimNumber }}</b>. It is now in the New claim queue.</span>
+  </div>
+}
+
+<section class="layout">
+  <form #fnolForm="ngForm" class="panel form" (ngSubmit)="submit(fnolForm)">
+    <h2>Report a loss</h2>
+    <p class="muted">Enter the claimant, policy, and incident details. Coverage still needs adjuster review.</p>
+
+    <div class="fields">
+      <mat-form-field appearance="outline">
+        <mat-label>Claimant name</mat-label>
+        <input matInput name="claimantName" [(ngModel)]="claimantName" required maxlength="150" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Email</mat-label>
+        <input matInput type="email" name="claimantEmail" [(ngModel)]="claimantEmail" required maxlength="254" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Phone</mat-label>
+        <input matInput type="tel" name="claimantPhone" [(ngModel)]="claimantPhone" required maxlength="40" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Policy</mat-label>
+        <mat-select name="policyId" [(ngModel)]="policyId" required>
+          @for (policy of policies(); track policy.id) {
+            <mat-option [value]="policy.id">
+              {{ policy.policyNumber }} · {{ policy.coverType }} · limit {{ policy.coverageLimit | currency: 'USD' }}
+            </mat-option>
+          }
+        </mat-select>
+        @if (!loading() && policies().length === 0) {
+          <mat-hint>No active demo policies are available.</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Date of loss</mat-label>
+        <input matInput type="date" name="lossDate" [(ngModel)]="lossDate" required />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>What happened?</mat-label>
+        <textarea matInput name="description" [(ngModel)]="description" required maxlength="2000" rows="4"></textarea>
+        <mat-hint align="end">{{ description.length }}/2000</mat-hint>
+      </mat-form-field>
+    </div>
+
+    <button mat-flat-button type="submit" [disabled]="saving() || loading() || policies().length === 0">
+      @if (saving()) { Submitting... } @else { Submit FNOL }
+    </button>
+  </form>
+
+  <aside class="panel next">
+    <h2>What happens next</h2>
+    <ol>
+      <li>The report is saved as a new claim.</li>
+      <li>An adjuster reviews the policy and incident details.</li>
+      <li>The adjuster triages and assigns the claim for investigation.</li>
+    </ol>
+    <p class="notice">Demo flow: policies are seeded locally. This does not verify coverage with an insurer.</p>
+  </aside>
+</section>
+
+<section class="panel queue">
+  <div class="queue-head">
+    <div>
+      <h2>New claim queue</h2>
+      <p class="muted">Recent claims waiting for adjuster triage.</p>
+    </div>
+  </div>
+  @if (!loading() && recent().length === 0) {
+    <div class="empty"><mat-icon>inbox</mat-icon><p>No new claims are waiting.</p></div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Reference</th><th>Claimant</th><th>Policy</th><th>Reported</th><th>Status</th></tr></thead>
+        <tbody>
+          @for (claim of recent(); track claim.id) {
+            <tr>
+              <td><b>{{ claim.claimNumber }}</b></td>
+              <td>{{ claim.claimantName }}</td>
+              <td>{{ claim.policyNumber }}</td>
+              <td>{{ claim.reportedDate | date: 'd MMM yyyy, HH:mm' }}</td>
+              <td>{{ claim.status }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

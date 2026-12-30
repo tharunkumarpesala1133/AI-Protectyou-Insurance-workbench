@@ -18,6 +18,15 @@ export interface ClaimQuery {
   pageSize: number;
 }
 
+export interface CreateFnolRequest {
+  policyId: number;
+  claimantName: string;
+  claimantEmail: string;
+  claimantPhone: string;
+  lossDate: string;
+  description: string;
+}
+
 export interface PagedResult<T> {
   items: T[];
   total: number;

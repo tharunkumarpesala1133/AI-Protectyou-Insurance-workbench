@@ -31,6 +31,44 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Fnol_creates_new_unassigned_claim_and_records_intake_actor()
+    {
+        var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
+        var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/intake/claims")
+        {
+            Content = JsonContent.Create(new CreateFnolRequest(
+                policy.Id, "Jamie Rivera", "jamie.rivera@example.test", "+1 555 0123",
+                DateTime.UtcNow.Date.AddDays(-1), "Vehicle damaged in a parking lot incident.")),
+        };
+        request.Headers.Add("X-Actor", "FNOL Intake Desk");
+
+        var response = await _http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var claim = await Read<ClaimDetailDto>(response);
+        Assert.Equal(ClaimStatus.New, claim!.Summary.Status);
+        Assert.Null(claim.Summary.AdjusterId);
+        Assert.Equal(policy.PolicyNumber, claim.Policy.PolicyNumber);
+        Assert.Contains(claim.Events, e => e.Type == ClaimEventType.Created && e.Actor == "FNOL Intake Desk");
+
+        var queue = await Read<PagedResult<ClaimSummaryDto>>(
+            await _http.GetAsync($"/api/claims?status=New&q={claim.Summary.ClaimNumber}"));
+        Assert.Contains(queue!.Items, item => item.Id == claim.Summary.Id);
+    }
+
+    [Fact]
+    public async Task Fnol_rejects_a_loss_date_outside_the_policy_period()
+    {
+        var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
+        var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        var response = await _http.PostAsJsonAsync("/api/intake/claims", new CreateFnolRequest(
+            policy.Id, "Jamie Rivera", "jamie.rivera@example.test", "+1 555 0123",
+            policy.StartDate.Date.AddDays(-1), "Vehicle damaged in a parking lot incident."));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
+    [Fact]
     public async Task List_filters_by_status_and_pages()
     {
         var page = await Read<PagedResult<ClaimSummaryDto>>(await _http.GetAsync("/api/claims?status=New&pageSize=2"));

@@ -3,7 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_BASE } from './config';
 import {
-  Adjuster, ClaimDetail, ClaimQuery, ClaimStatus, ClaimSummary, PagedResult, Repairer, WorkbenchSummary,
+  Adjuster, ClaimDetail, ClaimQuery, ClaimStatus, ClaimSummary, CreateFnolRequest, PagedResult, Policy, Repairer,
+  WorkbenchSummary,
 } from './models';
 
 /** The only place that knows URLs. Every claim mutation returns the fresh ClaimDetail. */
@@ -14,6 +15,10 @@ export class ApiService {
 
   adjusters(): Observable<Adjuster[]> { return this.http.get<Adjuster[]>(`${this.base}/adjusters`); }
   repairers(): Observable<Repairer[]> { return this.http.get<Repairer[]>(`${this.base}/repairers`); }
+  intakePolicies(): Observable<Policy[]> { return this.http.get<Policy[]>(`${this.base}/intake/policies`); }
+  createFnol(request: CreateFnolRequest): Observable<ClaimDetail> {
+    return this.http.post<ClaimDetail>(`${this.base}/intake/claims`, request);
+  }
 
   summary(adjusterId: number | null): Observable<WorkbenchSummary> {
     let params = new HttpParams();

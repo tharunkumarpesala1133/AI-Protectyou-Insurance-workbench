@@ -3,25 +3,34 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { SessionService } from './core/session.service';
+import { IntakeDashboard } from './features/intake/intake';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, MatToolbarModule, MatIconModule, MatFormFieldModule, MatSelectModule],
+  imports: [RouterOutlet, RouterLink, MatToolbarModule, MatIconModule, MatFormFieldModule, MatSelectModule, IntakeDashboard],
   template: `
     <mat-toolbar class="bar">
       <a routerLink="/" class="brand"><mat-icon>shield</mat-icon> ProtectYou Claims Workbench</a>
       <span class="spacer"></span>
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="who">
-        <mat-label>Working as</mat-label>
-        <mat-select [value]="session.adjusterId()" (selectionChange)="session.select($event.value)">
-          @for (a of session.adjusters(); track a.id) { <mat-option [value]="a.id">{{ a.name }}</mat-option> }
+        <mat-label>Demo user</mat-label>
+        <mat-select [value]="session.selectedUserKey()" (selectionChange)="selectUser($event.value)">
+          @for (user of session.users(); track user.key) {
+            <mat-option [value]="user.key">
+              {{ user.name }} — {{ user.role === 'intake' ? 'FNOL intake' : 'Adjuster' }}
+            </mat-option>
+          }
         </mat-select>
       </mat-form-field>
     </mat-toolbar>
     @if (session.loadError(); as err) { <div class="banner" role="alert">{{ err }}</div> }
-    <main><router-outlet /></main>
+    @if (session.role() === 'intake') {
+      <main><app-intake-dashboard /></main>
+    } @else {
+      <main><router-outlet /></main>
+    }
   `,
   styles: `
     .bar { position: sticky; top: 0; z-index: 10; gap: 12px; }
@@ -33,5 +42,11 @@ import { SessionService } from './core/session.service';
   `,
 })
 export class App {
+  private readonly router = inject(Router);
   protected readonly session = inject(SessionService);
+
+  protected selectUser(userKey: string): void {
+    this.session.select(userKey);
+    if (this.session.role() === 'intake') void this.router.navigateByUrl('/');
+  }
 }

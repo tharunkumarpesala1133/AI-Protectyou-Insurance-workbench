@@ -12,6 +12,8 @@ public record SetReserveRequest(decimal Amount, int ExpectedVersion, string? Rea
 public record RecordPaymentRequest(decimal Amount, int ExpectedVersion, string? Note);
 public record AssignRequest(int? AdjusterId, int ExpectedVersion);
 public record SendMessageRequest(int RepairerId, string Body);
+public record CreateFnolRequest(
+    int PolicyId, string ClaimantName, string ClaimantEmail, string ClaimantPhone, DateTime LossDate, string Description);
 
 // ---- Responses ----
 public record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize);

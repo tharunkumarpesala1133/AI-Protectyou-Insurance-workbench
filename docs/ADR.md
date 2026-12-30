@@ -40,11 +40,11 @@ Documents and messages do not bump the version: they append rows and do not edit
 
 **Decision.** Each claim change appends a `ClaimEvent` in the same `SaveChanges` call, so history can never disagree with state. The timeline in the UI is driven by this table.
 
-## ADR-006: No authentication yet; adjuster is chosen in the UI
+## ADR-006: Demo personas; no authentication yet
 
-**Decision.** A "Working as" selector sets the actor, sent as an `X-Actor` header for the audit trail. This keeps the review focused on the claims domain.
+**Decision.** A demo-user selector switches between the FNOL intake dashboard and seeded adjuster personas. Writes send the selected name as an `X-Actor` header for the audit trail. The intake persona can submit a report using a seeded policy; adjusters use the existing caseload workbench.
 
-**Consequence.** Anyone can act as anyone. Real authentication (OIDC, with roles and per-claim access) is the first production gap; the actor lookup is isolated in one function, so it is a contained change.
+**Consequence.** This is only a UI demo: anyone can switch personas, and the API does not enforce roles. Real authentication (OIDC, with roles and per-claim access) is the first production gap; the actor lookup is isolated in one function, so it is a contained change.
 
 ## ADR-007: Async repairer messaging through a transactional outbox
 

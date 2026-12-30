@@ -1,6 +1,6 @@
 # ProtectYou Claims Workbench
 
-Take-home assessment (Chubb CECI, Fullstack Developer). A claims adjuster workbench: manage a caseload, review claim details, update status, attach documents, and message partner repairers.
+Take-home assessment (Chubb CECI, Fullstack Developer). A claims workbench with a lightweight FNOL intake flow: report a loss, then let an adjuster manage the resulting claim, attach documents, and message partner repairers.
 
 > Status: backend and frontend are built and tested. See *Known gaps* for what is deliberately left out.
 
@@ -55,6 +55,8 @@ Base URL `http://localhost:5276/api`. Enums are strings. Every claim mutation re
 | POST | `/claims/{id}/messages` | `{repairerId, body}`: queued, delivered asynchronously |
 | GET | `/workbench/summary?adjusterId=` | Open/overdue/high-priority counts, reserve, paid, outstanding exposure, counts by status |
 | GET | `/adjusters`, `/repairers` | Lookups |
+| GET | `/intake/policies` | Active demo policies available to the intake form |
+| POST | `/intake/claims` | Submit a basic FNOL report; creates a new, unassigned claim |
 
 Errors are RFC 7807 problem details: 404 not found, **409 stale version** (includes `currentVersion`), **422 business rule violated**, 500 unexpected.
 
@@ -87,12 +89,12 @@ cd frontend
 npm install
 npm start
 ```
-Open http://localhost:4200. Use "Working as" (top right) to switch adjuster.
+Open http://localhost:4200. Use "Demo user" (top right) to switch between the FNOL intake dashboard and adjuster workbench. This is a demo persona selector, not authentication.
 
 Tests:
 ```
-cd backend && dotnet test      # 24 tests: workflow rules + API end-to-end
-cd frontend && npm test -- --watch=false    # 10 tests
+cd backend && dotnet test      # 26 tests: workflow rules + API end-to-end
+cd frontend && npm test -- --watch=false    # 11 tests
 ```
 
 Things to try in the demo:
@@ -125,7 +127,7 @@ In priority order:
 6. **Document handling**: virus scanning, object storage, previews; today files go to local disk with type and size checks only.
 7. **Frontend tests** for the page components (only services, utilities and the dialog are covered) and an end-to-end browser test; accessibility audit.
 8. **Observability**: structured logs, metrics on outbox backlog, request tracing.
-9. Creating claims (FNOL) is out of scope; claims come from seed data.
+9. FNOL is intentionally minimal: it uses seeded demo policies and does not verify coverage with a real policy-administration system.
 
 ## AI usage
 

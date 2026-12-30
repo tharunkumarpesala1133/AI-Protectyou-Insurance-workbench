@@ -1,6 +1,7 @@
 using ClaimsWorkbench.Api.Contracts;
 using ClaimsWorkbench.Api.Data;
 using ClaimsWorkbench.Api.Domain;
+using System.Net.Mail;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClaimsWorkbench.Api.Services;
@@ -54,6 +55,65 @@ public class ClaimService(WorkbenchDb db, IDocumentStore store, TimeProvider clo
 
     public async Task<ClaimDetailDto> GetAsync(int id, CancellationToken ct) =>
         ToDetail(await LoadAsync(id, tracking: false, ct), Now);
+
+    public async Task<ClaimDetailDto> CreateFnolAsync(CreateFnolRequest request, string actor, CancellationToken ct)
+    {
+        if (request.PolicyId <= 0)
+            throw new RuleViolationException("Select a policy.");
+        if (string.IsNullOrWhiteSpace(request.ClaimantName) || request.ClaimantName.Length > 150)
+            throw new RuleViolationException("Claimant name is required and must be 150 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(request.ClaimantEmail) || request.ClaimantEmail.Length > 254
+            || !MailAddress.TryCreate(request.ClaimantEmail.Trim(), out _))
+            throw new RuleViolationException("A valid claimant email is required.");
+        if (string.IsNullOrWhiteSpace(request.ClaimantPhone) || request.ClaimantPhone.Length > 40)
+            throw new RuleViolationException("Claimant phone is required and must be 40 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(request.Description) || request.Description.Length > 2000)
+            throw new RuleViolationException("Incident details are required and must be 2000 characters or fewer.");
+
+        var policy = await db.Policies.FirstOrDefaultAsync(p => p.Id == request.PolicyId, ct)
+                     ?? throw new NotFoundException($"Policy {request.PolicyId} not found.");
+        var lossDate = DateTime.SpecifyKind(request.LossDate.Date, DateTimeKind.Utc);
+        var now = Now;
+        if (lossDate > now.Date)
+            throw new RuleViolationException("Loss date cannot be in the future.");
+        if (lossDate < policy.StartDate.Date || lossDate > policy.EndDate.Date)
+            throw new RuleViolationException("Loss date is outside the policy period.");
+
+        var claim = new Claim
+        {
+            ClaimNumber = $"FNOL-{now:yyyy}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
+            Type = policy.CoverType,
+            Status = ClaimStatus.New,
+            Priority = Priority.Medium,
+            Description = request.Description.Trim(),
+            LossDate = lossDate,
+            ReportedDate = now,
+            UpdatedAt = now,
+            Claimant = new Claimant
+            {
+                FullName = request.ClaimantName.Trim(),
+                Email = request.ClaimantEmail.Trim(),
+                Phone = request.ClaimantPhone.Trim(),
+            },
+            Policy = policy,
+            Reserve = 0,
+            Paid = 0,
+            Events =
+            [
+                new ClaimEvent
+                {
+                    Type = ClaimEventType.Created,
+                    Summary = "First notice of loss received",
+                    Actor = actor,
+                    OccurredAt = now,
+                },
+            ],
+        };
+
+        db.Claims.Add(claim);
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(claim.Id, ct);
+    }
 
     public async Task<WorkbenchSummaryDto> SummaryAsync(int? adjusterId, CancellationToken ct)
     {

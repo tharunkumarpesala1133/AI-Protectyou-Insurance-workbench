@@ -27,6 +27,24 @@ public static class ClaimEndpoints
         api.MapGet("/workbench/summary", (int? adjusterId, ClaimService svc, CancellationToken ct) =>
             svc.SummaryAsync(adjusterId, ct));
 
+        api.MapGet("/intake/policies", async (WorkbenchDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var today = clock.GetUtcNow().UtcDateTime.Date;
+            return await db.Policies.AsNoTracking()
+                .Where(p => p.StartDate <= today && p.EndDate >= today)
+                .OrderBy(p => p.PolicyNumber)
+                .Select(p => new PolicyDto(p.Id, p.PolicyNumber, p.Market, p.CoverType,
+                    p.CoverageLimit, p.Excess, p.StartDate, p.EndDate))
+                .ToListAsync(ct);
+        });
+
+        api.MapPost("/intake/claims", async (
+            CreateFnolRequest request, HttpContext ctx, ClaimService svc, CancellationToken ct) =>
+        {
+            var claim = await svc.CreateFnolAsync(request, Actor(ctx), ct);
+            return Results.Created($"/api/claims/{claim.Summary.Id}", claim);
+        });
+
         var claims = api.MapGroup("/claims");
 
         claims.MapGet("/", ([AsParameters] ClaimQuery q, ClaimService svc, CancellationToken ct) => svc.ListAsync(q, ct));
