@@ -35,11 +35,12 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var policies = await Read<List<PolicyDto>>(await _http.GetAsync("/api/intake/policies"));
         var policy = Assert.IsType<PolicyDto>(policies!.FirstOrDefault());
+        var lossDate = DateTime.UtcNow.Date.AddDays(-1);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/intake/claims")
         {
             Content = JsonContent.Create(new CreateFnolRequest(
                 policy.Id, "Jamie Rivera", "jamie.rivera@example.test", "+1 555 0123",
-                DateTime.UtcNow.Date.AddDays(-1), "Vehicle damaged in a parking lot incident.")),
+                lossDate, "Vehicle damaged in a parking lot incident.")),
         };
         request.Headers.Add("X-Actor", "FNOL Intake Desk");
 
@@ -47,6 +48,7 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var claim = await Read<ClaimDetailDto>(response);
         Assert.Equal(ClaimStatus.New, claim!.Summary.Status);
+        Assert.Equal(lossDate, claim.Summary.LossDate);
         Assert.Null(claim.Summary.AdjusterId);
         Assert.Equal(policy.PolicyNumber, claim.Policy.PolicyNumber);
         Assert.Contains(claim.Events, e => e.Type == ClaimEventType.Created && e.Actor == "FNOL Intake Desk");

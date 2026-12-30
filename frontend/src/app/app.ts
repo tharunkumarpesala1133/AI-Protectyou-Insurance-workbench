@@ -5,11 +5,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { SessionService } from './core/session.service';
-import { IntakeDashboard } from './features/intake/intake';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, MatToolbarModule, MatIconModule, MatFormFieldModule, MatSelectModule, IntakeDashboard],
+  imports: [RouterOutlet, RouterLink, MatToolbarModule, MatIconModule, MatFormFieldModule, MatSelectModule],
   template: `
     <mat-toolbar class="bar">
       <a routerLink="/" class="brand"><mat-icon>shield</mat-icon> ProtectYou Claims Workbench</a>
@@ -26,11 +25,7 @@ import { IntakeDashboard } from './features/intake/intake';
       </mat-form-field>
     </mat-toolbar>
     @if (session.loadError(); as err) { <div class="banner" role="alert">{{ err }}</div> }
-    @if (session.role() === 'intake') {
-      <main><app-intake-dashboard /></main>
-    } @else {
-      <main><router-outlet /></main>
-    }
+    <main><router-outlet /></main>
   `,
   styles: `
     .bar { position: sticky; top: 0; z-index: 10; gap: 12px; }
